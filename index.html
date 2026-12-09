@@ -75,6 +75,16 @@
       </div>
       <div class="q">
         <div class="row">
+          <div><label for="year">응시 연도</label><input id="year" name="year" type="number" min="2020" max="2099" inputmode="numeric" placeholder="예: 2027"></div>
+          <div><label>채용 회차</label><div class="chips" data-name="round">
+            <label><input type="radio" name="round" value="상반기"><span>상반기</span></label>
+            <label><input type="radio" name="round" value="하반기"><span>하반기</span></label>
+            <label><input type="radio" name="round" value="수시·기타"><span>수시·기타</span></label>
+          </div></div>
+        </div>
+      </div>
+      <div class="q">
+        <div class="row">
           <div><label for="date">시험 본 날</label><input id="date" name="date" type="date"></div>
           <div><label for="field">지원 직무(직렬)</label><input id="field" name="field" type="text" placeholder="예: 차량(기계), 전기통신"></div>
         </div>
@@ -206,7 +216,7 @@
 
   // 시트 열 이름 ← 입력칸 (순서대로 열이 생긴다)
   var COLS = [
-    ['시험 본 날', 'date'], ['지원 직무', 'field'], ['전공 과목', 'major'],
+    ['응시 연도', 'year'], ['채용 회차', 'round'], ['시험 본 날', 'date'], ['지원 직무', 'field'], ['전공 과목', 'major'],
     ['전체 난이도', 'level'], ['의사소통', 'a_com'], ['수리', 'a_math'], ['문제해결', 'a_prob'], ['전공 난이도', 'a_major'], ['철도 법령 난이도', 'a_law'],
     ['시간', 'time'], ['못 푼·찍은 문제 수', 'unsolved'],
     ['NCS 유형·소재', 'ncs'], ['전공 주제·키워드', 'majorQ'], ['철도 법령 내용', 'lawQ'], ['예상과 달랐던 점', 'surprise'],
@@ -242,6 +252,10 @@
 
   // 오늘 날짜 기본값
   if (!f.date.value) { var t = new Date(); t.setMinutes(t.getMinutes() - t.getTimezoneOffset()); f.date.value = t.toISOString().slice(0, 10); }
+  // 응시 연도 — 시험 본 날의 연도로 채운다(여러 해 후기가 한 시트 탭에 쌓여도 가를 수 있게). 직접 고쳐도 됨
+  function yearFromDate() { var y = (f.date.value || '').slice(0, 4); if (/^\d{4}$/.test(y)) f.year.value = y; }
+  if (!f.year.value) yearFromDate();
+  f.date.addEventListener('change', yearFromDate);
 
   // 임시 저장(이 기기에만) — 쓰다가 창이 닫혀도 이어 쓰기
   function saveDraft() {
