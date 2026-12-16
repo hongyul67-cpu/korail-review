@@ -46,7 +46,13 @@
   .done{text-align:center;padding:30px 16px}
   .done .big{font-size:48px;line-height:1}
 </style>
-</head>
+<style>
+    #draftArea{font-size:.9rem;padding:.7rem 1rem;overflow-wrap:anywhere}
+    #clearDraft{font:inherit;background:transparent;border:0;text-decoration:underline;color:inherit;cursor:pointer;padding:5px 0}
+    #draftStatus{font-weight:bold}
+    input,select,textarea{min-width:0;max-width:100%}
+    @media print{#draftArea{display:none}}
+  </style></head>
 <body>
 <div class="wrap">
   <header>
@@ -59,6 +65,11 @@
   <div id="noRc" class="notice" hidden>이 페이지는 <b>선생님이 보내 준 링크</b>로 열어야 제출됩니다. 지금은 작성 후 <b>[내용 복사]</b>로 선생님께 보내 주세요.</div>
 
   <form id="f" novalidate>
+    <div class="notice" id="draftArea">
+      작성 중에는 이 브라우저에 임시 저장됩니다. 공용 PC에서는 제출 후 남은 기록을 확인하세요.
+      <button type="button" id="clearDraft">임시 기록 지우고 새로 쓰기</button>
+      <div role="status" id="draftStatus"></div>
+    </div>
     <div class="card">
       <h2>① 기본 정보</h2>
       <div class="q">
@@ -258,6 +269,18 @@
   if (!f.year.value) yearFromDate();
   f.date.addEventListener('change', yearFromDate);
 
+  var draftInfo=document.getElementById('draftStatus');
+  var loadingBlocked=false;
+  document.getElementById('clearDraft').addEventListener('click',function(){
+    if(!confirm('이 브라우저에서 지금 작성한 후기와 임시 기록을 지울까요?'))return;
+    try{ localStorage.removeItem(DRAFT); }
+    catch(e){ draftInfo.textContent='임시 기록을 지우지 못했습니다. 브라우저 저장 설정을 확인하세요.'; return; }
+    loadingBlocked=false;
+    f.reset();f.majorEtc.hidden=true;msg.textContent='';
+    var now=new Date();now.setMinutes(now.getMinutes()-now.getTimezoneOffset());
+    f.date.value=now.toISOString().slice(0,10); yearFromDate();
+    draftInfo.textContent='임시 기록을 지웠습니다.';
+  });
   // 임시 저장(이 기기에만) — 쓰다가 창이 닫혀도 이어 쓰기
   function saveDraft() {
     var o = {};
@@ -266,13 +289,18 @@
       if (el.type === 'radio') { if (el.checked) o[el.name] = el.value; }
       else o[el.name] = el.value;
     });
-    try { localStorage.setItem(DRAFT, JSON.stringify(o)); } catch (e) {}
+    if(loadingBlocked)return;
+    try { localStorage.setItem(DRAFT, JSON.stringify(o)); draftInfo.textContent=''; }
+    catch (e) { draftInfo.textContent='임시 저장이 되지 않습니다. 창을 닫기 전에 내용을 복사하세요.'; }
   }
   (function loadDraft() {
     var o;
-    try { o = JSON.parse(localStorage.getItem(DRAFT) || 'null'); } catch (e) {}
-    if (!o) return;
+    try { o = JSON.parse(localStorage.getItem(DRAFT) || 'null'); }
+    catch (e) { loadingBlocked=true;draftInfo.textContent='이전 기록을 읽지 못했습니다. 작성 내용은 따로 보관하세요.';return; }
+    if (!o || typeof o!=='object') return;
+    draftInfo.textContent='이 기기의 임시 기록을 불러왔습니다. 본인의 내용인지 확인하세요.';
     Object.keys(o).forEach(function (k) {
+      if(!/^[A-Za-z][A-Za-z0-9_]*$/.test(k)||typeof o[k]!=='string'||!f.elements.namedItem(k))return;
       var radio = f.querySelector('input[type=radio][name="' + k + '"][value="' + CSS.escape(o[k]) + '"]');
       if (radio) radio.checked = true;
       else if (f.elements[k] && f.elements[k].type !== 'radio') f.elements[k].value = o[k];
@@ -283,6 +311,12 @@
   function check() {
     var need = [['cls', '반'], ['num', '번호'], ['name', '이름'], ['level', '전체 난이도'], ['time', '시험 시간'], ['confidence', '합격 자신감']];
     var miss = need.filter(function (n) { return !val(n[0]); }).map(function (n) { return n[1]; });
+    if(val('num')&&!f.num.validity.valid || f.num.validity.badInput)miss.push('번호는 1~60 사이의 정수');
+    if(!f.year.validity.valid)miss.push('응시 연도는 2020~2099 사이의 정수');
+    if(!f.unsolved.validity.valid)miss.push('문제 수는 0~100 사이의 정수');
+    if(!f.date.validity.valid)miss.push('시험 본 날을 확인하세요');
+    if(val('year')&&val('date')&&val('year')!==val('date').slice(0,4))miss.push('응시 연도와 시험 본 날의 연도를 맞추세요');
+    if(f.querySelector('input[name=major][value="기타"]:checked')&&!val('majorEtc'))miss.push('기타 전공 과목 이름');
     return miss;
   }
 
@@ -300,15 +334,16 @@
     } else fallback();
     function fallback() {
       var ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select();
-      try { document.execCommand('copy'); done(); } catch (e) { msg.className = 'msg err'; msg.textContent = '복사가 안 돼요. 화면을 캡처해서 보내 주세요.'; }
+      try { if(!document.execCommand('copy'))throw new Error('copy'); done(); } catch (e) { msg.className = 'msg err'; msg.textContent = '복사가 안 돼요. 화면을 캡처해서 보내 주세요.'; }
       ta.remove();
     }
   });
 
   f.addEventListener('submit', function (e) {
     e.preventDefault();
+    if(sendBtn.disabled)return;
     var miss = check();
-    if (miss.length) { msg.className = 'msg err'; msg.textContent = '빠진 칸: ' + miss.join(', '); return; }
+    if (miss.length) { msg.className = 'msg err'; msg.textContent = '확인할 항목 · ' + miss.join(', '); return; }
     if (!rc) { msg.className = 'msg err'; msg.textContent = '제출 주소가 없는 링크예요. [내용 복사]로 선생님께 보내 주세요.'; return; }
 
     var cols = {};
@@ -319,20 +354,32 @@
       cols: cols, ua: navigator.userAgent
     };
     sendBtn.disabled = true;
+    const held=Array.from(f.elements).filter(el=>!el.disabled);
+    held.forEach(el=>el.disabled=true);
+    const controller=new AbortController();
+    const timeout=setTimeout(()=>controller.abort(),20000);
     msg.className = 'msg'; msg.textContent = '보내는 중…';
-    fetch(rc, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) })
-      .then(function (r) { return r.json().catch(function () { return { ok: true }; }); })
+    fetch(rc, { signal:controller.signal,method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) })
+      .then(function (r) {
+        if(!r.ok)throw new Error('제출처 응답 오류 '+r.status);
+        return r.json().catch(function(){throw new Error('저장 확인을 받지 못했습니다.');});
+      })
       .then(function (res) {
-        if (res && res.ok === false) throw new Error(res.error || '서버 오류');
-        try { localStorage.removeItem(DRAFT); } catch (e) {}
+        if(!res || res.ok!==true || res.skipped)throw new Error('저장 여부를 확인할 수 없습니다.');
+        clearTimeout(timeout);
+        try { localStorage.removeItem(DRAFT); } catch (e) {
+          document.getElementById('done').append(' 브라우저의 임시 기록은 지우지 못했습니다. 공용 기기에서는 기록을 정리하세요.');
+        }
         f.hidden = true;
         document.getElementById('done').hidden = false;
         window.scrollTo(0, 0);
       })
       .catch(function (err) {
+        clearTimeout(timeout);
+        held.forEach(el=>el.disabled=false);
         sendBtn.disabled = false;
         msg.className = 'msg err';
-        msg.textContent = '전송 실패: ' + err.message + ' — 다시 누르거나 [내용 복사]로 보내 주세요.';
+        msg.textContent = '제출 확인이 되지 않았습니다. 입력 내용은 남아 있습니다. 선생님께 수신 여부를 확인한 뒤 다시 제출하거나 내용을 복사하세요.';
       });
   });
 })();
